@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
-import { startQrCamera, scanQrFromFile } from '../lib/qrCamera';
+import { startQrCamera, scanQrFromFile, isMobileDevice, DESKTOP_CAMERA_NOTE } from '../lib/qrCamera';
 import { saveRecent } from '../publicRecent';
 import { REPORTER_TYPE_OPTIONS, DEFAULT_REPORTER_TYPE } from '../reporterTypes';
 import '../styles/public-home.css';
@@ -289,6 +289,8 @@ export default function PublicNoLoginReportView() {
       setResolving(false);
     }
   };
+
+  const canUseCamera = isMobileDevice();
 
   const startScan = async () => {
     setScanError(null);
@@ -651,15 +653,20 @@ export default function PublicNoLoginReportView() {
               <h2 className="ph-card-title">ระบุอุปกรณ์ที่ต้องการแจ้งซ่อม</h2>
             </div>
 
-            <button
-              type="button"
-              className="ph-btn ph-btn-primary pr-btn-scan"
-              onClick={scanning ? stopScan : startScan}
-              disabled={resolving}
-            >
-              {resolving ? <span className="ph-spinner" aria-hidden="true" /> : <ScanIcon />}
-              <span>{scanning ? 'หยุดสแกน' : resolving ? 'กำลังตรวจสอบ QR...' : 'เปิดกล้องสแกน QR'}</span>
-            </button>
+            {/* กล้องสดเฉพาะมือถือ/แท็บเล็ต — คอมเห็นแค่เลือกรูป QR และพิมพ์รหัส */}
+            {canUseCamera ? (
+              <button
+                type="button"
+                className="ph-btn ph-btn-primary pr-btn-scan"
+                onClick={scanning ? stopScan : startScan}
+                disabled={resolving}
+              >
+                {resolving ? <span className="ph-spinner" aria-hidden="true" /> : <ScanIcon />}
+                <span>{scanning ? 'หยุดสแกน' : resolving ? 'กำลังตรวจสอบ QR...' : 'เปิดกล้องสแกน QR'}</span>
+              </button>
+            ) : (
+              <div className="ph-alert ph-alert-info">{DESKTOP_CAMERA_NOTE}</div>
+            )}
 
             <div
               id="public-qr-reader"
@@ -677,7 +684,7 @@ export default function PublicNoLoginReportView() {
                 disabled={resolving}
                 onChange={(e) => { scanPhoto(e.target.files?.[0]); e.target.value = ''; }}
               />
-              <span>ถ่ายรูป QR / เลือกรูป</span>
+              <span>{canUseCamera ? 'ถ่ายรูป QR / เลือกรูป' : 'เลือกรูป QR จากเครื่อง'}</span>
             </label>
             <div id="public-qr-file-reader" hidden />
 

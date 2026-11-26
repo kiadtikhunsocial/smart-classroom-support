@@ -3450,6 +3450,8 @@ def list_organizations(db: Session = Depends(get_db), user: User = Depends(get_c
             Organization.timezone,
             func.count(func.distinct(Device.device_id)).label("device_count"),
             func.count(func.distinct(RepairTicket.ticket_id)).label("ticket_count"),
+            func.count(func.distinct(RepairTicket.ticket_id)).filter(
+                RepairTicket.status.in_(("new", *dispatch.OPEN_STATUSES))).label("open_ticket_count"),
         )
         .outerjoin(Device, Device.organization_id == Organization.id)
         .outerjoin(RepairTicket, RepairTicket.device_id == Device.device_id)
@@ -3470,6 +3472,7 @@ def list_organizations(db: Session = Depends(get_db), user: User = Depends(get_c
             "timezone": r.timezone,
             "device_count": r.device_count,
             "ticket_count": r.ticket_count,
+            "open_ticket_count": r.open_ticket_count,
         }
         for r in rows
     ]
@@ -4262,23 +4265,22 @@ def download_upload(
 _CHATBOT_MANAGER = require_roles("owner", "super_admin")
 
 
+# Ratings cover every school, so school-scoped admin_school accounts stay out.
+_RATINGS_VIEWER_ROLES = ("owner", "super_admin", "admin")
+
+
 def _is_ratings_viewer(user: User) -> bool:
-    # Owner oversees service quality; the super_admin seat remains designated.
-    if user.role == "owner":
-        return True
-    allowed_id = os.environ.get("RATINGS_VIEWER_USERNAME", "iwasuperadmin").strip().casefold()
-    return bool(allowed_id and user.role == "super_admin"
-                and (user.line_user_id or "").strip().casefold() == allowed_id)
+    return user.role in _RATINGS_VIEWER_ROLES
 
 
 def require_ratings_viewer(user: User = Depends(get_current_user)) -> User:
     if not _is_ratings_viewer(user):
-        raise HTTPException(status_code=403, detail="ผลประเมินเปิดเฉพาะ owner และบัญชี superadmin ที่กำหนด")
+        raise HTTPException(status_code=403, detail="ผลประเมินเปิดเฉพาะ owner, super_admin และ admin")
     return user
 
 
 @app.get("/api/chatbot/manage/access")
-def chatbot_manage_access(user: User = Depends(_CHATBOT_MANAGER)):
+def chatbot_manage_access(user: User = Depends(get_current_user)):
     return {"can_view_ratings": _is_ratings_viewer(user)}
 
 

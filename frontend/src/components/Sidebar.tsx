@@ -212,7 +212,7 @@ const adminMenuItems = menuItems.filter((i) => i.id === 'schools');
 const ROLE_MENUS: Record<string, string[]> = {
   owner: ['dashboard', 'devices', 'scan', 'tickets', 'team', 'kb', 'chatbot', 'ratings', 'qrbatch', 'pm', 'sales', 'schools', 'registrations', 'users', 'reports', 'audit', 'settings', 'profile'],
   super_admin: ['dashboard', 'devices', 'scan', 'tickets', 'team', 'kb', 'chatbot', 'ratings', 'qrbatch', 'pm', 'sales', 'schools', 'registrations', 'users', 'reports', 'audit', 'settings', 'profile'],
-  admin: ['dashboard', 'devices', 'scan', 'tickets', 'team', 'kb', 'qrbatch', 'pm', 'sales', 'registrations', 'users', 'reports', 'audit', 'settings', 'profile'],
+  admin: ['dashboard', 'devices', 'scan', 'tickets', 'team', 'kb', 'ratings', 'qrbatch', 'pm', 'sales', 'registrations', 'users', 'reports', 'audit', 'settings', 'profile'],
   admin_school: ['dashboard', 'devices', 'scan', 'tickets', 'team', 'kb', 'qrbatch', 'registrations', 'users', 'reports', 'settings', 'profile'],
   it_support: ['dashboard', 'devices', 'scan', 'tickets', 'kb', 'qrbatch', 'pm', 'sales', 'reports', 'settings', 'profile'],
 };

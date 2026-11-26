@@ -15,6 +15,23 @@ type Html5QrcodeInstance = {
 
 const SCAN_CONFIG = { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1 };
 
+/**
+ * Live camera scanning is offered on phones and tablets only.
+ * Desktops/laptops get "เลือกรูป QR" and manual code entry instead: their webcam faces the user,
+ * so pointing it at a sticker on a projector or PC does not work in practice.
+ */
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const uaData = (navigator as any).userAgentData;
+  if (uaData && typeof uaData.mobile === 'boolean' && uaData.mobile) return true;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Windows Phone|webOS|BlackBerry|Opera Mini|IEMobile/i.test(ua)) return true;
+  // iPadOS 13+ reports itself as a Mac; a touch screen gives it away.
+  return /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+}
+
+export const DESKTOP_CAMERA_NOTE = 'สแกนด้วยกล้องใช้ได้เฉพาะบนมือถือ/แท็บเล็ต — บนคอมพิวเตอร์ให้เลือกรูป QR หรือพิมพ์รหัสอุปกรณ์แทน';
+
 /** Camera APIs exist only on HTTPS or localhost. Phones on http://192.168.x.x get nothing. */
 export function cameraBlockedReason(): string | null {
   if (typeof window === 'undefined') return null;
@@ -57,6 +74,7 @@ export async function startQrCamera(
   elementId: string,
   onDecode: (text: string) => void,
 ): Promise<() => Promise<void>> {
+  if (!isMobileDevice()) throw new Error(DESKTOP_CAMERA_NOTE);
   const blocked = cameraBlockedReason();
   if (blocked) throw new Error(blocked);
 

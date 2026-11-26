@@ -1751,7 +1751,7 @@ function AppInner() {
               {menu === 'chatbot' && ['owner', 'super_admin'].includes(role) && (
                 <ChatbotStudioPage onBack={() => handleMenuChange('dashboard')} onNavigate={handleMenuChange} />
               )}
-              {menu === 'ratings' && ['owner', 'super_admin'].includes(role) && (
+              {menu === 'ratings' && ['owner', 'super_admin', 'admin'].includes(role) && (
                 <ChatbotStudioPage ratingsOnly onBack={() => handleMenuChange('dashboard')} onNavigate={handleMenuChange} />
               )}
               {menu === 'qrbatch' && (

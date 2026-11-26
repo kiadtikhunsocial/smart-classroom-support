@@ -1,23 +1,125 @@
-.schools-page { width: 100%; }
-.schools-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.schools-summary > div { display: grid; gap: 3px; padding: 20px 24px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 16px; }
-.schools-summary span { color: var(--color-text-secondary); font-size: .8rem; }
-.schools-summary strong { color: var(--color-text); font-size: clamp(1.6rem, 2vw, 2.2rem); line-height: 1.25; }
-.schools-summary small { color: var(--color-text-tertiary); }
-.schools-list-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-top: 4px; }
-.schools-list-heading h2 { margin: 0; font-size: 1.13rem; }
-.schools-list-heading p { margin: 3px 0 0; color: var(--color-text-secondary); font-size: .82rem; }
-.schools-list-heading input { width: min(100%, 300px); }
-.schools-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
-.school-card { display: grid; gap: 8px; min-width: 0; min-height: 210px; padding: 21px; text-align: start; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 16px; color: var(--color-text); font: inherit; cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s; }
-.school-card:hover, .school-card:focus-visible { border-color: var(--color-primary); box-shadow: var(--shadow-md); transform: translateY(-2px); }
-.school-card-top { display: flex; justify-content: space-between; align-items: center; }
-.school-card-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--color-primary-light); color: var(--color-primary); font-size: 1.4rem; line-height: 1; }
-.school-card-code { padding: 5px 9px; border-radius: 99px; background: var(--color-bg); color: var(--color-text-secondary); font-size: .72rem; font-weight: 700; }
-.school-card > strong { font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
-.school-card > small { color: var(--color-text-secondary); }
-.school-card-stats { display: flex; gap: 20px; margin-top: auto; padding-top: 13px; border-top: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: .8rem; }
-.school-card-stats b { color: var(--color-text); font-size: 1rem; }
-.school-card-link { display: flex; justify-content: space-between; color: var(--color-primary); font-size: .82rem; font-weight: 750; }
-.schools-no-results { padding: 30px; text-align: center; border: 1px dashed var(--color-border); border-radius: 14px; color: var(--color-text-secondary); }
-@media (max-width: 680px) { .schools-summary { grid-template-columns: 1fr; } .schools-list-heading { align-items: stretch; flex-direction: column; } .schools-list-heading input { width: 100%; } }
+/* หน้าโรงเรียน (รายการ + รายโรงเรียน) — ใช้ token จาก theme-tokens.css ทั้งหมด รองรับธีมสว่าง/มืด */
+.schools-page { width: 100%; display: grid; gap: 18px; align-content: start; }
+.schools-page code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+.sc-btn-icon { display: inline-flex; align-items: center; gap: 6px; }
+
+/* แจ้งเตือน */
+.sc-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--color-danger-light); color: var(--color-danger); font-size: .86rem; }
+.sc-alert-inline { margin: 4px 0 0; }
+
+/* การ์ดสรุปตัวเลข */
+.sc-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.sc-stat { display: flex; align-items: center; gap: 14px; padding: 16px 18px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 16px; min-width: 0; }
+.sc-stat-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--color-primary-light); color: var(--color-primary); }
+.sc-stat > div { display: grid; min-width: 0; }
+.sc-stat small { color: var(--color-text-secondary); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-stat strong { color: var(--color-text); font-size: 1.6rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.sc-stat em { font-style: normal; color: var(--color-text-tertiary); font-size: .74rem; }
+.sc-stat.is-warn .sc-stat-icon { background: var(--color-warning-light); color: var(--color-warning); }
+.sc-stat.is-warn strong { color: var(--color-warning); }
+.sc-stat.is-ok .sc-stat-icon { background: var(--color-success-light); color: var(--color-success); }
+
+/* แถบค้นหา / กรอง / เรียง */
+.sc-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sc-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.sc-search { display: flex; align-items: center; gap: 8px; flex: 1 1 280px; max-width: 420px; height: 40px; padding: 0 12px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; color: var(--color-text-tertiary); transition: border-color .15s, box-shadow .15s; }
+.sc-search:focus-within { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-light); }
+.sc-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--color-text); font: inherit; font-size: .88rem; }
+.sc-search-sm { height: 36px; flex-basis: 220px; }
+.schools-page .form-select.sc-sort { width: auto; min-width: 180px; height: 40px; margin: 0; }
+.sc-chip { height: 36px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text-secondary); font: inherit; font-size: .82rem; cursor: pointer; transition: all .15s; }
+.sc-chip:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.sc-chip.is-active { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.sc-count { margin: -6px 0 0; color: var(--color-text-tertiary); font-size: .8rem; }
+
+/* การ์ดโรงเรียน */
+.sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.sc-card { position: relative; display: grid; gap: 14px; align-content: start; min-width: 0; padding: 18px; text-align: start; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 16px; color: var(--color-text); font: inherit; cursor: pointer; overflow: hidden; transition: border-color .2s, box-shadow .2s, transform .2s; }
+.sc-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--color-success); opacity: .7; }
+.sc-card.has-open::before { background: var(--color-warning); opacity: 1; }
+.sc-card:hover, .sc-card:focus-visible { border-color: var(--color-primary); box-shadow: var(--shadow-md); transform: translateY(-2px); outline: none; }
+.sc-card-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sc-avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: var(--color-primary-light); color: var(--color-primary); font-size: 1.25rem; font-weight: 700; }
+.sc-avatar-lg { width: 40px; height: 40px; font-size: 1.15rem; }
+.sc-card-title { display: grid; min-width: 0; gap: 2px; }
+.sc-card-title strong { font-size: 1rem; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sc-card-title span { color: var(--color-text-tertiary); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-pill { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: .78rem; font-weight: 600; }
+.sc-pill.is-warn { background: var(--color-warning-light); color: var(--color-warning); }
+.sc-pill.is-ok { background: var(--color-success-light); color: var(--color-success); }
+.sc-card-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--color-border); }
+.sc-card-stats div { display: grid; gap: 1px; }
+.sc-card-stats dt { color: var(--color-text-tertiary); font-size: .74rem; }
+.sc-card-stats dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sc-card-link { display: flex; align-items: center; justify-content: space-between; color: var(--color-primary); font-size: .84rem; font-weight: 650; }
+.sc-card:hover .sc-card-link svg { transform: translateX(3px); }
+.sc-card-link svg { transition: transform .2s; }
+.sc-card-skeleton { min-height: 196px; cursor: default; background: linear-gradient(100deg, var(--color-surface) 30%, var(--color-bg) 50%, var(--color-surface) 70%); background-size: 300% 100%; animation: sc-shimmer 1.4s ease-in-out infinite; }
+.sc-card-skeleton::before { display: none; }
+@keyframes sc-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* สถานะว่าง */
+.sc-empty { display: grid; justify-items: center; gap: 8px; padding: 44px 20px; text-align: center; border: 1px dashed var(--color-border); border-radius: 16px; color: var(--color-text-secondary); }
+.sc-empty strong { color: var(--color-text); font-size: 1rem; }
+.sc-empty p { margin: 0 0 6px; font-size: .86rem; }
+.sc-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--color-primary-light); color: var(--color-primary); margin-bottom: 4px; }
+.sc-empty-flat { border: 0; border-radius: 0; padding: 36px 16px; }
+
+/* ฟอร์มเพิ่มโรงเรียน */
+.sc-modal { width: 480px; max-width: 95vw; }
+.sc-modal-sub { margin: 4px 0 0; color: var(--color-text-secondary); font-size: .82rem; }
+.sc-form { display: grid; gap: 2px; }
+.sc-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sc-req { color: var(--color-danger); }
+.sc-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; }
+.sc-hint { margin: 0 0 6px; padding: 10px 12px; border-radius: 10px; background: var(--color-bg); color: var(--color-text-secondary); font-size: .78rem; line-height: 1.55; }
+.sc-hint code { color: var(--color-text); }
+.sc-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* หน้ารายโรงเรียน: แผงตาราง */
+.sc-panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 16px; overflow: hidden; }
+.sc-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--color-border); }
+.sc-panel-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; justify-content: flex-end; }
+.schools-page .sc-panel-tools .form-select.sc-sort { height: 36px; }
+.sc-tabs { display: inline-flex; padding: 3px; gap: 2px; border-radius: 11px; background: var(--color-bg); }
+.sc-tabs button { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: var(--color-text-secondary); font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; transition: background .15s, color .15s; }
+.sc-tabs button span { padding: 1px 7px; border-radius: 99px; background: var(--color-border); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.sc-tabs button.is-active { background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-sm); }
+.sc-tabs button.is-active span { background: var(--color-primary-light); color: var(--color-primary); }
+.sc-type-chips { padding: 12px 14px 0; }
+.sc-table td { vertical-align: middle; }
+.sc-cell-main { color: var(--color-text); font-weight: 550; line-height: 1.4; }
+.sc-cell-sub { color: var(--color-text-tertiary); font-size: .74rem; margin-top: 2px; }
+.sc-cell-date { color: var(--color-text-tertiary); font-size: .8rem; white-space: nowrap; }
+.sc-status-cell { display: flex; align-items: center; gap: 6px; }
+.schools-page .form-select.sc-status-select { width: 140px; height: 34px; padding: 4px 8px; font-size: .8rem; border-radius: 9px; }
+.sc-status-select.status-new { border-color: var(--color-danger); }
+.sc-status-select.status-in_progress, .sc-status-select.status-assigned { border-color: var(--color-primary); }
+.sc-status-select.status-resolved, .sc-status-select.status-closed { border-color: var(--color-success); }
+.sc-spinner-sm { width: 14px; height: 14px; border-width: 2px; }
+
+/* โซนอันตราย */
+.sc-danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; border: 1px solid var(--color-danger-light); border-radius: 16px; }
+.sc-danger-zone strong { color: var(--color-danger); font-size: .92rem; }
+.sc-danger-zone p { margin: 2px 0 0; color: var(--color-text-secondary); font-size: .8rem; }
+
+@media (max-width: 960px) { .sc-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .sc-summary { gap: 8px; }
+  .sc-stat { padding: 12px; gap: 10px; }
+  .sc-stat-icon { width: 34px; height: 34px; }
+  .sc-stat strong { font-size: 1.3rem; }
+  .sc-search { max-width: none; flex-basis: 100%; }
+  .sc-toolbar-right { width: 100%; }
+  .schools-page .sc-toolbar-right .form-select.sc-sort { flex: 1; min-width: 0; }
+  .sc-grid { grid-template-columns: 1fr; }
+  .sc-form-row { grid-template-columns: 1fr; }
+  .sc-panel-tools { justify-content: stretch; }
+  .sc-panel-tools > * { flex: 1 1 100%; }
+  .sc-danger-zone { flex-direction: column; align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-card, .sc-card-link svg { transition: none; }
+  .sc-card:hover { transform: none; }
+  .sc-card-skeleton { animation: none; }
+}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api/client';
-import { startQrCamera, scanQrFromFile } from '../lib/qrCamera';
+import { startQrCamera, scanQrFromFile, isMobileDevice, DESKTOP_CAMERA_NOTE } from '../lib/qrCamera';
 
 /**
  * หน้าสแกน QR — ใช้กล้องจริง (html5-qrcode) + ช่องกรอกรหัสสำรอง
@@ -16,9 +16,11 @@ export default function ScanPage({ onScanDevice, onBack }: {
 }) {
   const videoRef = useRef<HTMLDivElement>(null);
   const scannerRef = useRef<(() => Promise<void>) | null>(null);
+  // กล้องสดเปิดเฉพาะมือถือ/แท็บเล็ต — คอมใช้เลือกรูปหรือพิมพ์รหัส
+  const [canUseCamera] = useState(isMobileDevice);
   const [scanning, setScanning] = useState(false);
   const [manualCode, setManualCode] = useState('');
-  const [status, setStatus] = useState<string>('พร้อมสแกน — เปิดกล้องเพื่อสแกน QR หรือกรอกรหัสอุปกรณ์');
+  const [status, setStatus] = useState<string>(isMobileDevice() ? 'พร้อมสแกน — เปิดกล้องเพื่อสแกน QR หรือกรอกรหัสอุปกรณ์' : DESKTOP_CAMERA_NOTE);
   const [error, setError] = useState<string | null>(null);
   // อุปกรณ์นี้มีงานค้างอยู่แล้ว — เตือนก่อนพาไปกรอกฟอร์ม เพื่อไม่ให้กรอกทั้งใบแล้วโดน 409
   const [openTicketWarn, setOpenTicketWarn] = useState<{
@@ -203,7 +205,7 @@ export default function ScanPage({ onScanDevice, onBack }: {
             }}
           />
 
-          {!scanning && (
+          {canUseCamera && !scanning && (
             <button className="btn btn-primary" onClick={startScan} style={{ padding: '12px 24px' }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: 8, verticalAlign: 'middle' }}>
                 <path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10"/>
@@ -224,7 +226,7 @@ export default function ScanPage({ onScanDevice, onBack }: {
               hidden
               onChange={(e) => { scanPhoto(e.target.files?.[0]); e.target.value = ''; }}
             />
-            ถ่ายรูป QR / เลือกรูป
+            {canUseCamera ? 'ถ่ายรูป QR / เลือกรูป' : 'เลือกรูป QR จากเครื่อง'}
           </label>
           <div id="qr-file-reader" hidden />
 

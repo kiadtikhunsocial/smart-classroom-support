@@ -89,10 +89,12 @@ def test_prompt_override_and_ratings_are_private(studio):
         db.add(LineServiceRating(line_user_id=suffix, target="bot", score=5)); db.commit()
     finally:
         db.close()
-    assert client.get("/api/chatbot/manage/ratings", headers=denied).status_code == 403
+    # Every owner, super_admin and admin can read ratings.
+    assert client.get("/api/chatbot/manage/ratings", headers=denied).status_code == 200
     assert client.get("/api/chatbot/manage/ratings", headers=owner_headers).status_code == 200
-    assert client.get("/api/chatbot/manage/ratings", headers=other_headers).status_code == 403
-    assert client.get("/api/chatbot/manage/access", headers=other_headers).json()["can_view_ratings"] is False
+    assert client.get("/api/chatbot/manage/ratings", headers=other_headers).status_code == 200
+    assert client.get("/api/chatbot/manage/access", headers=other_headers).json()["can_view_ratings"] is True
+    assert client.get("/api/chatbot/manage/access", headers=denied).json()["can_view_ratings"] is True
     assert client.get("/api/chatbot/manage/access", headers=owner_headers).json()["can_view_ratings"] is True
     assert client.get("/api/chatbot/manage/access", headers=headers).json()["can_view_ratings"] is True
     ratings = client.get("/api/chatbot/manage/ratings", headers=headers)
@@ -108,7 +110,7 @@ def test_prompt_override_and_ratings_are_private(studio):
     assert "api_key" not in runtime.text.lower()
     general_report = client.get("/api/reports/chatbot-analytics", headers=denied)
     assert general_report.status_code == 200
-    assert "line_ratings" not in general_report.json()
+    assert "line_ratings" in general_report.json()
 
 
 def test_web_chat_prompt_can_be_reset_back_to_file(studio):
