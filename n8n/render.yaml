@@ -1,0 +1,77 @@
+# Render Blueprint for n8n (notifications to the LINE staff group, SLA check every 15 min,
+# backend keep-alive every 10 min). Full setup steps: n8n/README.md
+#
+# Deploy it from a DIFFERENT Render account than the backend: Render's free plan gives
+# 750 running hours per month per workspace, and backend + n8n running all month need ~1,490.
+#
+# n8n is pinned to 1.123.x on purpose: n8n 2.x/3.x run out of memory on Render's 512 MB
+# free instance (tested 2026-12-01), 1.123 idles at ~250 MB.
+# Workflows are stored in the Supabase database (schema "n8n"), so restarts and redeploys
+# do not lose them.
+services:
+  - type: web
+    name: smart-classroom-n8n
+    runtime: image
+    image:
+      url: docker.io/n8nio/n8n:1.123.102
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      # ---- database: the project's Supabase Postgres, own schema ----
+      - key: DB_TYPE
+        value: postgresdb
+      - key: DB_POSTGRESDB_HOST          # Supabase -> Connect -> Session pooler host, e.g. aws-1-ap-southeast-1.pooler.supabase.com
+        sync: false
+      - key: DB_POSTGRESDB_PORT
+        value: "5432"
+      - key: DB_POSTGRESDB_DATABASE
+        value: postgres
+      - key: DB_POSTGRESDB_USER          # postgres.<project-ref>
+        sync: false
+      - key: DB_POSTGRESDB_PASSWORD
+        sync: false
+      - key: DB_POSTGRESDB_SCHEMA
+        value: n8n
+      - key: DB_POSTGRESDB_SSL_ENABLED
+        value: "true"
+      - key: DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED
+        value: "false"
+      # ---- n8n itself ----
+      - key: N8N_ENCRYPTION_KEY          # generated once; keep it, n8n needs the same key forever
+        generateValue: true
+      - key: N8N_PORT
+        value: "10000"
+      - key: N8N_PROTOCOL
+        value: https
+      - key: N8N_PROXY_HOPS
+        value: "1"
+      - key: WEBHOOK_URL                 # this service's own URL with a trailing slash, e.g. https://smart-classroom-n8n.onrender.com/
+        sync: false
+      - key: GENERIC_TIMEZONE
+        value: Asia/Bangkok
+      - key: TZ
+        value: Asia/Bangkok
+      - key: N8N_BLOCK_ENV_ACCESS_IN_NODE   # workflows read the values below with $env
+        value: "false"
+      - key: EXECUTIONS_DATA_PRUNE
+        value: "true"
+      - key: EXECUTIONS_DATA_MAX_AGE
+        value: "72"
+      - key: N8N_DIAGNOSTICS_ENABLED
+        value: "false"
+      - key: N8N_VERSION_NOTIFICATIONS_ENABLED
+        value: "false"
+      - key: N8N_TEMPLATES_ENABLED
+        value: "false"
+      - key: N8N_PERSONALIZATION_ENABLED
+        value: "false"
+      # ---- values the workflows use ----
+      - key: BACKEND_URL
+        value: https://smart-classroom-backend-3tv7.onrender.com
+      - key: N8N_SHARED_SECRET           # same value as N8N_SHARED_SECRET on the backend service
+        sync: false
+      - key: LINE_CHANNEL_TOKEN          # same value as on the backend service
+        sync: false
+      - key: LINE_GROUP_ID               # same value as on the backend service
+        sync: false

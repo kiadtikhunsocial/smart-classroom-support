@@ -25,7 +25,7 @@
   },
   {
    "parameters": {
-    "url": "https://smart-classroom-backend-3tv7.onrender.com/health",
+    "url": "={{ $env.BACKEND_URL }}/health",
     "options": {},
     "sendHeaders": true,
     "headerParameters": {

@@ -18,12 +18,13 @@
 | Frontend | Vercel — `https://iwasmart-service.vercel.app` | React + Vite (static) |
 | Backend | Render — `https://smart-classroom-backend-3tv7.onrender.com` | FastAPI, free tier **หลับหลังไม่มีคนใช้ ~15 นาที** |
 | Database | **Supabase** — โปรเจกต์ `smart-classroom-support` (Singapore, ฟรี) | ย้ายจาก Neon เมื่อ 26 พ.ย. 2026 — ต่อผ่าน `DATABASE_URL` ใน Render env |
-| n8n | Railway — `https://n8n-production-3bcb9.up.railway.app` | มี volume `n8n-volume` (ข้อมูลไม่หายเมื่อ redeploy) |
+| n8n | Render ฟรี (บัญชีของสมาชิกอีกคน) — n8n 1.123 ข้อมูลเก็บใน Supabase schema `n8n` | วิธีตั้ง: [`n8n/README.md`](n8n/README.md) (Railway เดิมล่มตั้งแต่ 26 พ.ย. 2026) |
 | ไฟล์อัปโหลด | Cloudflare R2 (`STORAGE_BACKEND=cloud`) | Render free ไม่มี disk ถาวร |
-| ไลน์ | LINE OA → **n8n** → backend | backend เป็นเจ้าของบทสนทนา, n8n ทำหน้าที่ส่งต่อ + cron + แจ้งเตือน |
+| ไลน์ | LINE OA → backend `/api/line/webhook` (ตรง ตั้งแต่ 1 ธ.ค. 2026) | backend เป็นเจ้าของบทสนทนา, n8n ทำ แจ้งเตือนกลุ่ม + SLA cron + keep-alive |
 
-**ห้ามตัด n8n ออกจากเส้นทาง LINE** (เป็นข้อกำหนดของระบบ) — LINE Console ชี้ไปที่
-`https://n8n-production-3bcb9.up.railway.app/webhook/line-webhook`
+LINE OA Webhook ตอนนี้ชี้ไปที่ `https://smart-classroom-backend-3tv7.onrender.com/api/line/webhook`
+(backend ตรวจ `X-Line-Signature` ด้วย `LINE_CHANNEL_SECRET`) — ตั้งค่า 1 ธ.ค. 2026 **ยังรอทดสอบด้วยมือถือจริง**
+ถ้าต้องให้ LINE ผ่าน n8n ตาม blueprint ให้เปลี่ยนเป็น `https://<n8n>/webhook/line-webhook` (ดู `n8n/README.md` ข้อ 6)
 
 ---
 
@@ -34,7 +35,7 @@
   ต่อท้าย URL ด้วย `?sslmode=require`
 - **Data API ปิดอยู่** และ **เปิด RLS ทุกตาราง** — backend ต่อเป็น `postgres` จึงไม่ติด RLS แต่คนนอกอ่านตารางผ่าน API ของ Supabase ไม่ได้
   ถ้าเพิ่มตารางใหม่ Supabase เปิด RLS ให้อัตโนมัติ (ตั้งไว้ตอนสร้างโปรเจกต์) รัน `migrate_to_supabase.sh lock` ซ้ำได้ถ้าไม่แน่ใจ
-- **โปรเจกต์ฟรีถูกหยุดถ้าไม่มีการใช้งาน 7 วัน** — n8n เรียก SLA check ทุก 15 นาทีซึ่งแตะฐานข้อมูลอยู่แล้ว
+- **โปรเจกต์ฟรีถูกหยุดถ้าไม่มีการใช้งาน 7 วัน** — n8n เรียก SLA check ทุก 15 นาทีซึ่งแตะฐานข้อมูลอยู่แล้ว (และ n8n เองก็เก็บข้อมูลใน Supabase)
   ถ้าโดนหยุด: เข้า Supabase dashboard → กด Restore (ควรเช็คก่อนวันนำเสนองาน)
 - เครื่องมือ: `bash backend/scripts/migrate_to_supabase.sh check|dump|restore|verify|lock|backup`
   อ่าน URL จาก `.env.migrate` (ไม่ขึ้น git) ต้องมี Docker (ใช้ image `postgres:18` เพราะ Neon เดิมเป็น PG18, Supabase เป็น PG17)
@@ -52,12 +53,13 @@
 | `Keep-alive backend (ทุก 10 นาที)` | ยิง `/health` กัน Render หลับ (ไม่งั้น LINE ตอบช้า/error) |
 | `Smart Classroom - All-in-One (WF1-WF5)` | webhook เสริม: `qr-scan`, `web-report`, `ticket-status`, `ticket-update` (สาขา LINE ตัดออกแล้ว) |
 
-ไฟล์ต้นฉบับอยู่ใน `n8n_workflows/` (ค่าลับแทนด้วย `<N8N_SHARED_SECRET>`) วิธี import ดู `n8n_workflows/README.md`:
+ไฟล์ต้นฉบับอยู่ใน `n8n_workflows/` — workflow หลัก 4 ตัวอ่าน `BACKEND_URL`, `N8N_SHARED_SECRET`, `LINE_CHANNEL_TOKEN`, `LINE_GROUP_ID`
+จาก env ของ n8n (ไม่มีค่าลับในไฟล์) ใส่เข้า n8n ด้วยคำสั่งเดียว:
 ```bash
-railway ssh --service n8n -- "n8n import:workflow --input=/tmp/ชื่อไฟล์.json"
-railway ssh --service n8n -- "n8n publish:workflow --id=<workflow-uuid>"
-railway restart --service n8n --yes     # ต้อง restart ไม่งั้น webhook ยัง 404
+cd n8n_workflows
+N8N_URL=https://<n8n>.onrender.com N8N_API_KEY=<key> python import_to_n8n.py
 ```
+All-in-One ต้องใส่ credential Postgres/Google ใน n8n เอง (`--with-allinone`, import แบบปิดไว้) — ขั้นตอนเต็มดู [`n8n/README.md`](n8n/README.md)
 
 ---
 
@@ -142,8 +144,8 @@ DATABASE_URL='<production-url>' JWT_SECRET=x PYTHONPATH=. python scripts/cleanup
 
 | # | รายการ |
 |---|---|
-| 1 | 🔴 **n8n บน Railway ล่ม** (ตรวจ 26 พ.ย. 2026 10:15: ทั้ง `n8n-production-3bcb9` และ `n8n-production-b27c` ตอบ Railway 404 "Application not found") ผลกระทบ: LINE OA ไม่ถึง backend (บอท LINE ไม่ตอบ), ไม่มีแจ้งเตือนเข้ากลุ่ม LINE, SLA check / keep-alive ไม่ทำงาน (Supabase เสี่ยงถูกหยุดหลัง 7 วัน, Render หลับบ่อยขึ้น) วิธีแก้: ล็อกอิน Railway ดูว่า project/service n8n ยังอยู่ไหม (อาจหมดเครดิต/ถูกลบ) → สร้างใหม่ + import `n8n_workflows/` → ตั้ง LINE webhook ใน LINE Developers ให้ชี้ URL ใหม่ + ตั้ง `N8N_WEBHOOK_URL` ใน Render |
-| 2 | **เปลี่ยน n8n API key** เมื่อ n8n กลับมา: key เก่าหลุดในประวัติ git ของ repo สาธารณะ (n8n → Settings → n8n API → ลบ key เก่า) — ตรวจแล้ว LINE token ที่หลุด (`NcoCcY…`) เป็นตัวเก่า ไม่ใช่ตัวที่ใช้บน Render ตอนนี้ และไม่พบ `N8N_SHARED_SECRET`/Gemini key ในประวัติ |
+| 1 | 🟡 **n8n ย้ายจาก Railway (ล่ม 26 พ.ย.) ไป Render ฟรี** — ไฟล์พร้อมแล้ว (`n8n/render.yaml`, `import_to_n8n.py`, keep-alive ใน GitHub Actions) เหลือทำตาม [`n8n/README.md`](n8n/README.md): สมาชิกอีกคนสร้าง service บน Render ของตัวเอง → import workflow → ตั้ง `N8N_WEBHOOK_URL` ใน Render backend → ตั้งตัวแปร `N8N_URL` ใน GitHub ระหว่างนี้: LINE ชี้ backend ตรงแล้ว (1 ธ.ค. 2026, รอทดสอบด้วยมือถือ) แต่ยังไม่มีแจ้งเตือนเข้ากลุ่ม / SLA cron |
+| 2 | **n8n API key เก่าหลุด** ในประวัติ git ของ repo สาธารณะ — n8n ตัวใหม่สร้าง key ใหม่ จึงไม่มีผล แต่ห้าม commit key ใหม่ — ตรวจแล้ว LINE token ที่หลุด (`NcoCcY…`) เป็นตัวเก่า ไม่ใช่ตัวที่ใช้บน Render ตอนนี้ และไม่พบ `N8N_SHARED_SECRET`/Gemini key ในประวัติ |
 | 3 | รัน index ใบงานบน Supabase หนึ่งครั้ง (ช่วยให้หน้ารายการใบงานเร็วเมื่อข้อมูลเยอะ): `cd backend && DATABASE_URL='<supabase-url>' PYTHONPATH=. python scripts/migrate_ticket_indexes.py` |
 | 4 | Gemini บน Render ใช้ `gemini-flash-lite-latest` (เปลี่ยน 26 พ.ย. 2026 เพราะ `gemini-flash-latest` ตอบ 503/429) ถ้ายังติดโควตา ให้ใช้ key แบบเสียเงิน |
 | 5 | ทดสอบด้วย LINE จริงจากมือถือ และข้อความแจ้งเตือนเข้ากลุ่ม LINE เจ้าหน้าที่ (หลังแก้ข้อ 1) |

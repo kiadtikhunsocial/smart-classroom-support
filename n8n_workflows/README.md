@@ -1,28 +1,18 @@
 # n8n workflows (สำเนาสำหรับกู้คืน)
 
-ไฟล์ในโฟลเดอร์นี้คือ workflow ที่ใช้งานจริงบน Railway (service `n8n`)
-เก็บไว้เพื่อ **กู้คืนได้เสมอ** — n8n บน Railway เก็บข้อมูลใน volume ถ้า volume หาย งานหายทั้งหมด
+ไฟล์ในโฟลเดอร์นี้คือ workflow ของ n8n ที่ระบบใช้ (เดิมรันบน Railway, ตั้งแต่ ธ.ค. 2026 ย้ายไป Render ฟรี — ดู [`../n8n/README.md`](../n8n/README.md))
 
-## วิธีนำกลับเข้า n8n (แนะนำ — คำสั่งเดียว)
-
-ไฟล์ในโฟลเดอร์นี้แทนค่าลับด้วย `<N8N_SHARED_SECRET>` (เพื่อไม่ให้ความลับขึ้น git)
-สคริปต์ `prepare_import.py` จะแทนค่าจริงกลับและพิมพ์คำสั่ง import/publish ให้:
+## วิธีนำเข้า n8n (คำสั่งเดียว รันซ้ำได้)
 
 ```bash
 cd n8n_workflows
-python prepare_import.py        # อ่านค่าลับจาก env N8N_SHARED_SECRET หรือไฟล์ _n8n_secret.txt
+N8N_URL=https://<n8n>.onrender.com N8N_API_KEY=<key> python import_to_n8n.py
 ```
-
-จากนั้นคัดลอกคำสั่งที่มันพิมพ์ออกมา (import → publish → restart) ได้เลย
-
-## วิธีนำกลับเข้า n8n (แบบทำมือ)
-```bash
-# 1) แทนที่ <N8N_SHARED_SECRET> ทุกจุดด้วยค่าจริง (ดูใน Render env: N8N_SHARED_SECRET)
-# 2) ส่งไฟล์เข้า container แล้ว import
-railway ssh --service n8n -- "n8n import:workflow --input=/tmp/<ไฟล์>.json"
-railway ssh --service n8n -- "n8n publish:workflow --id=<workflow-uuid>"   # ต้อง publish รายตัว
-railway restart --service n8n --yes                                        # ต้อง restart ไม่งั้น webhook 404
-```
+- API key สร้างใน n8n → Settings → n8n API
+- workflow หลัก 4 ตัว (notify / SLA / keep-alive / LINE forward) อ่านค่าจาก env ของ n8n:
+  `BACKEND_URL`, `N8N_SHARED_SECRET`, `LINE_CHANNEL_TOKEN`, `LINE_GROUP_ID` — ไม่มีค่าลับในไฟล์
+- `--with-allinone` นำเข้า All-in-One แบบปิดไว้ (ต้องตั้ง credential Postgres/Google ใน n8n เอง และต้องมี env `N8N_SHARED_SECRET` ตอนรันสคริปต์ เพราะไฟล์นี้ยังมี `<N8N_SHARED_SECRET>`)
+- `prepare_import.py` + คำสั่ง `railway ssh` เป็นวิธีเก่าสำหรับ Railway เก็บไว้อ้างอิง
 
 ## รายการ workflow
 | ไฟล์ | ชื่อใน n8n | หน้าที่ |

@@ -23,7 +23,7 @@
   {
    "parameters": {
     "method": "POST",
-    "url": "https://smart-classroom-backend-3tv7.onrender.com/api/line/webhook?k=<N8N_SHARED_SECRET>",
+    "url": "={{ $env.BACKEND_URL }}/api/line/webhook?k={{ $env.N8N_SHARED_SECRET }}",
     "sendHeaders": true,
     "headerParameters": {
      "parameters": [
@@ -33,7 +33,7 @@
       },
       {
        "name": "X-N8N-Secret",
-       "value": "<N8N_SHARED_SECRET>"
+       "value": "={{ $env.N8N_SHARED_SECRET }}"
       }
      ]
     },
