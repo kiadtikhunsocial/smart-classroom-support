@@ -206,6 +206,30 @@ def _is_explicit_repair(text: str) -> bool:
     return False
 
 
+# ข้อความจากปุ่ม Rich Menu / quick reply — ต้องเข้า flow กฎที่แม่นยำเสมอ ไม่ส่งให้ AI
+_FIXED_COMMANDS = {
+    "สินค้า", "ดูสินค้า", "ซื้อสินค้า", "บริการ", "ขอแจ้งซ่อม", "แจ้งซ่อม", "ติดต่อเรา", "ติดต่อ",
+    "ติดต่อเจ้าหน้าที่", "ติดต่อแอดมิน", "งานของฉัน", "ใบงานของฉัน", "ติดตาม", "ยกเลิก", "แก้ไข",
+}
+_LINE_AGENT_INTENTS = {"greeting", "thanks", "other", "ambiguous", "company", "service", "repair"}
+
+
+def _line_agent_eligible(user_id: str, text: str, intent: str, phase: str, session: dict,
+                         menu_request: bool) -> bool:
+    """true = ข้อความอิสระที่ให้ LINE agent ตอบได้ (คำสั่ง/ฟอร์ม/สินค้า/สถานะงาน ใช้กฎเดิม)"""
+    if user_id.startswith("web-") or phase not in ("new", "done") or session.get("resolving") or menu_request:
+        return False
+    t = _normalized_reply(text)
+    core = re.sub(r"\s+", "", t)
+    core = re.sub(r"(ครับ|ค่ะ|คะ|นะคะ|นะครับ|จ้า|หน่อย|ด้วย)+$", "", core)
+    if core in _FIXED_COMMANDS or intent not in _LINE_AGENT_INTENTS:
+        return False
+    if any(k in t for k in _EXPLICIT_REPAIR_KEYS) or _is_explicit_repair(text):
+        return False  # ผู้ใช้สั่งแจ้งซ่อมเอง → เข้าแบบฟอร์มทันที
+    from app.company_catalog import _fuzzy_product_names
+    return not (_is_product_followup(text) or _fuzzy_product_names(text))
+
+
 def _is_clear_business(text: str) -> bool:
     """true = ถามสินค้า/บริการชัดเจน (ใช้ตอนขัดจังหวะผู้ที่กำลังตอบเรื่องอุปกรณ์)"""
     t = _normalized_reply(text)
@@ -1236,6 +1260,19 @@ def handle_message(user_id: str, text: str, reply_token: str, group: bool = Fals
             if _corrected_intent not in ("other", "ambiguous"):
                 intent, flow_text = _corrected_intent, _cmd
     _menu_request = any(k in text.lower() for k in ("เมนู", "menu", "ช่วยอะไร", "ทำอะไรได้"))
+
+    # ── LINE agent (ENABLE_LINE_AGENT): ข้อความอิสระที่ไม่ใช่คำสั่ง → AI พนักงานบริษัทตอบแบบสนทนา
+    # คำสั่งจาก Rich Menu / แบบฟอร์ม / สินค้า (มีรูป+ราคา) / ติดตามงาน ยังใช้กฎเดิมเสมอ
+    # AI ล่ม/ช้า → คืน None แล้วใช้ pipeline กฎด้านล่างตามเดิม; เรียก AI ไม่เกิน 1 ครั้งต่อข้อความ
+    _agent_tried = False
+    if _line_agent_eligible(user_id, flow_text, intent, phase, session, _menu_request):
+        from app import line_agent
+        if line_agent.is_enabled():
+            _agent_tried = True
+            _ag = line_agent.reply(user_id, flow_text, session, profile, group)
+            if _ag:
+                return _finish(_ag[0], intent_used="line_agent", qr=_ag[1] or None, faq_cacheable=False)
+
     if (intent in ("other", "ambiguous") and phase in ("new", "done")
             and not session.get("resolving") and not _menu_request
             and not _is_product_followup(text)):
@@ -1259,7 +1296,7 @@ def handle_message(user_id: str, text: str, reply_token: str, group: bool = Fals
     # Gemini classifier is opt-in. Keyword routing remains the stable default.
     from app.company_catalog import _fuzzy_product_names
     _has_product = bool(_fuzzy_product_names(text))
-    if (ENABLE_GEMINI_CLASSIFIER and phase in ("new",) and not session.get("resolving") and intent in ("other", "service", "buy")
+    if (ENABLE_GEMINI_CLASSIFIER and not _agent_tried and phase in ("new",) and not session.get("resolving") and intent in ("other", "service", "buy")
             and not _is_product_followup(text) and not _has_product):
         try:
             from app.gemini_service import classify_intent
@@ -1274,7 +1311,7 @@ def handle_message(user_id: str, text: str, reply_token: str, group: bool = Fals
     # ── Gemini orchestration layer (opt-in): ให้ Gemini ตัดสินใจ+ร่างคำตอบธรรมชาติ
     # เฉพาะ phase ใหม่ + ข้อความปกติ (ไม่ใช่ flow เจาะจงที่ rule จัดการได้ดีอยู่แล้ว)
     # ถ้า Gemini ล่ม/429 → fallback ไป rule FSM เดิม (ปลอดภัย ไม่พัง)
-    if (ENABLE_GEMINI_ORCHESTRATION and phase in ("new", "done") and not session.get("resolving")
+    if (ENABLE_GEMINI_ORCHESTRATION and not _agent_tried and phase in ("new", "done") and not session.get("resolving")
             and intent in ("product", "service", "company", "greeting", "thanks", "other")
             and not _is_product_followup(text) and not _has_product):
         try:

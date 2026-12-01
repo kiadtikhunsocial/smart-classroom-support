@@ -69,6 +69,23 @@ def send_line_reply(reply_token: str, text: str, quick_replies: list | None = No
         return False
 
 
+def start_loading(chat_id: str, seconds: int = 20) -> bool:
+    """แสดง "กำลังพิมพ์..." ในแชตส่วนตัวระหว่างบอทคิด (LINE รองรับเฉพาะแชต 1:1, ไม่กินโควตาข้อความ)
+    หายเองเมื่อบอทตอบ หรือครบเวลา"""
+    if not LINE_TOKEN or not chat_id or not chat_id.startswith("U"):
+        return False
+    try:
+        response = httpx.post(
+            f"{LINE_API}/chat/loading/start",
+            headers={"Authorization": f"Bearer {LINE_TOKEN}"},
+            json={"chatId": chat_id, "loadingSeconds": max(5, min(60, seconds // 5 * 5))},
+            timeout=2,
+        )
+        return response.status_code < 300
+    except httpx.HTTPError:
+        return False
+
+
 def send_line_push(to: str, text: str):
     """Push ข้อความหา user/group (ใช้ตอนแจ้งเตือน ไม่ใช่ตอบกลับ)"""
     return send_line_push_message(to, {"type": "text", "text": (text or "")[:5000]})

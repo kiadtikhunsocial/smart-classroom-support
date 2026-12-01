@@ -7214,7 +7214,7 @@ async def line_webhook(request: Request, x_line_signature: Optional[str] = Heade
                 processed += 1
                 continue
             postback_text = _line_postback_text(ev)
-            if postback_text:
+            if postback_text and not is_group:
                 _process_line_text(user_id, postback_text, reply_token, group_id, is_group)
                 processed += 1
         elif etype == "message":
@@ -7222,10 +7222,15 @@ async def line_webhook(request: Request, x_line_signature: Optional[str] = Heade
             src = ev.get("source") or {}
             if msg.get("type") == "text" and msg.get("text"):
                 user_id = src.get("userId") or ""
-                group_id = src.get("groupId") or ""
+                group_id = src.get("groupId") or src.get("roomId") or ""
                 reply_token = ev.get("replyToken") or ""
-                is_group = (src.get("type") == "group")
+                is_group = src.get("type") in ("group", "room")
                 text_msg = msg["text"]
+                if is_group:
+                    # กลุ่ม: ตอบเฉพาะเมื่อมีคนเรียกบอท (@แท็ก OA หรือขึ้นต้นด้วย "บอท")
+                    text_msg = _line_group_request(msg)
+                    if not text_msg:
+                        continue
                 # เรียก chatbot (คุยหลายรอบ) — ตอบ LINE ผ่าน reply_token
                 _process_line_text(user_id, text_msg, reply_token, group_id, is_group)
                 processed += 1
@@ -7247,41 +7252,67 @@ def _handle_line_confirm(user_id: str, reply_token: str, ticket_id: str, answer:
         send_line_reply(reply_token, reply)
 
 
+import re as _re  # noqa: E402  (ใช้กับ regex เรียกบอทในกลุ่ม)
+
+_GROUP_WAKE_RE = _re.compile(r"^\s*@?\s*(?:น้อง)?บอท(?:\s*iwa)?\s*[,:：]?\s*", _re.I)
+
+
+def _line_group_request(msg: dict) -> str:
+    """ข้อความในกลุ่มที่เรียกบอท → คืนข้อความที่ตัดส่วนเรียกออกแล้ว; ไม่ได้เรียก → "" (ไม่ตอบ)
+    กลุ่มคุยกันเองเยอะ ถ้าตอบทุกข้อความจะรบกวนและเปลืองโควตา"""
+    text = str(msg.get("text") or "")
+    mentionees = ((msg.get("mention") or {}).get("mentionees") or [])
+    own = [m for m in mentionees if isinstance(m, dict) and m.get("isSelf")]
+    if own:
+        for m in sorted(own, key=lambda m: int(m.get("index", 0)), reverse=True):
+            start, length = int(m.get("index", 0)), int(m.get("length", 0))
+            text = text[:start] + text[start + length:]
+        return text.strip() or "สวัสดี"
+    if _GROUP_WAKE_RE.match(text):
+        return _GROUP_WAKE_RE.sub("", text, count=1).strip() or "สวัสดี"
+    return ""
+
+
 def _process_line_text(user_id: str, text: str, reply_token: str, group_id: str, is_group: bool):
     """ประมวลผลข้อความ LINE ผ่าน chatbot แล้วตอบกลับ (ไม่บล็อก webhook)
-    กลุ่ม LINE ใช้สำหรับแจ้งเตือนเท่านั้น — ไม่ตอบกลับข้อความในกลุ่ม"""
-    # กลุ่ม = แจ้งเตือนอย่างเดียว: ข้าม reply (การแจ้งเตือนใช้ push ไป group_id แยกต่างหาก)
-    if is_group:
+    กลุ่ม: webhook ส่งมาเฉพาะข้อความที่เรียกบอทแล้ว (_line_group_request) — แต่ละคนในกลุ่ม
+    มีบทสนทนาแยกกัน และไม่ปนกับแชตส่วนตัว (ไม่ถามข้อมูลส่วนตัว/ใบงานในกลุ่ม)"""
+    if is_group and not group_id:
         return
-    # ช่างส่ง "ผูก 123456" มาผูก LINE กับบัญชีเจ้าหน้าที่ — ตอบเองไม่ส่งเข้า chatbot
-    link_reply = _try_line_link(user_id, text)
+    # ช่างส่ง "ผูก 123456" มาผูก LINE กับบัญชีเจ้าหน้าที่ — ตอบเองไม่ส่งเข้า chatbot (แชตส่วนตัวเท่านั้น)
+    link_reply = None if is_group else _try_line_link(user_id, text)
     if link_reply is not None:
         if reply_token:
             from app.line_bot import send_line_reply
             _LINE_EXECUTOR.submit(send_line_reply, reply_token, link_reply)
         return
+    # บทสนทนาในกลุ่มแยกจากแชตส่วนตัว: คนเดียวกันคุยในกลุ่มจะไม่ไปกวนฟอร์มแจ้งซ่อมในแชตส่วนตัว
+    chat_user = f"grp-{group_id}-{user_id or 'anon'}" if is_group else user_id
     def _run():
         # LINE can deliver two messages from the same user close together.
         # Serialize that user's state transitions while allowing different
         # users to be processed concurrently.
-        with _LINE_USER_LOCKS[user_id or "anonymous"]:
+        with _LINE_USER_LOCKS[chat_user or "anonymous"]:
             qr = None
+            if not is_group:
+                from app.line_bot import start_loading
+                start_loading(user_id)
             try:
                 from app.chatbot_core import handle_message
                 from app.chat_session import get_session
                 reply = handle_message(
-                    user_id=user_id, text=text,
-                    reply_token=reply_token, group=False,
+                    user_id=chat_user, text=text,
+                    reply_token=reply_token, group=is_group,
                 )
                 # G: ดึง quick-reply suggestions ที่ chatbot ฝากไว้ แล้วล้าง
                 try:
-                    sess = get_session(user_id)
+                    sess = get_session(chat_user)
                     if sess.get("_pending_qr"):
                         qr = sess.get("_pending_qr")
                         s2 = dict(sess)
                         s2.pop("_pending_qr", None)
                         from app.chat_session import save_session as _ss
-                        _ss(user_id, s2)
+                        _ss(chat_user, s2)
                 except Exception:
                     logger.exception("Could not consume quick replies for LINE user %s", user_id)
                 from app.chatbot_core import get_pending_product_image
