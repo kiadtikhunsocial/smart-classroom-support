@@ -15,8 +15,8 @@ acting up again", "what does your company do") and steers people to those
 deterministic flows with quick-reply buttons instead of doing them itself.
 
 Speed/stability rules:
-* one model call per message, short timeout, no retries (the LINE reply token
-  expires, and a late answer is worse than the rule answer);
+* one model call per message, short timeout, one retry only on 429/503 (the
+  LINE reply token expires, and a late answer is worse than the rule answer);
 * the KB/catalog context is cached for a few minutes;
 * after repeated failures the agent switches itself off for a while
   (circuit breaker) and the rule bot answers alone;
@@ -51,6 +51,10 @@ ACTION_BUTTONS = {
 }
 # Never let the model claim it changed something in the system.
 _CLAIM_RE = re.compile(r"(สร้าง|เปิด|ปิด|ยกเลิก|บันทึก)(ใบงาน|ใบแจ้งซ่อม|ticket|งานซ่อม)(ให้)?แล้ว", re.I)
+
+# โมเดลหลุดอักษรจีน/ญี่ปุ่นมาในคำตอบไทยเป็นครั้งคราว (เช่น "30 秒")
+_CJK_UNITS = {"秒": " วินาที", "分钟": " นาที", "分": " นาที", "小时": " ชั่วโมง"}
+_CJK_RE = re.compile("[぀-ヿ㐀-鿿＀-￯]+")
 
 _lock = threading.Lock()
 _ctx_cache: dict = {"at": 0.0, "text": ""}
@@ -111,6 +115,7 @@ def _system_prompt(group: bool) -> str:
 - ภาษาไทยสุภาพแบบพนักงานบริการที่ดี ลงท้าย "ค่ะ/นะคะ" อบอุ่น ใจเย็น ไม่ใช้คำแสลงหรือคำห้วน
 - เรียกตัวเองว่า "แอดมิน" เสมอ เรียกลูกค้าว่า "คุณ" หรือ "คุณ<ชื่อ>" ถ้ารู้ชื่อ (เรียก "คุณครู" ได้เมื่อเขาบอกว่าเป็นครู)
 - การส่งช่าง/สร้างใบงานทำผ่านปุ่มที่ระบบแนบให้ ให้ชวนกดปุ่ม ไม่ต้องสัญญาว่าจะจัดการให้เอง
+- ใช้ภาษาไทยล้วน (ยกเว้นชื่อสินค้า/คำเทคนิคภาษาอังกฤษ) ห้ามมีอักษรจีนหรือญี่ปุ่น
 - กระชับ (ปกติไม่เกิน 90 คำ) รับรู้สิ่งที่ลูกค้าพูดก่อน แล้วตอบตรงประเด็น ถามกลับได้ไม่เกิน 1 คำถาม
 - ถ้าลูกค้าหงุดหงิด ขออภัยและแสดงความเข้าใจก่อนเสมอ
 - ใช้บทสนทนาก่อนหน้า ไม่ทักทายซ้ำทุกข้อความ ไม่ต้องบอกให้พิมพ์คำสั่ง (ระบบจะแนบปุ่มให้เอง)
@@ -186,10 +191,10 @@ def reply(user_id: str, text: str, session: dict, profile: dict | None = None,
     if not group:
         try:
             tickets = _user_tickets(user_id)
+            facts.append("[ใบงานของผู้ใช้ ข้อมูลจริงจากระบบ]\n" + (tickets or "ไม่มีใบงานที่แจ้งผ่าน LINE นี้"))
         except Exception:
+            # อ่านไม่ได้ ≠ ไม่มีใบงาน: ไม่แนบข้อมูลเลย ให้ AI ชวนกด "งานของฉัน" แทนการตอบผิด
             logger.exception("LINE agent ticket lookup failed")
-            tickets = ""
-        facts.append("[ใบงานของผู้ใช้ ข้อมูลจริงจากระบบ]\n" + (tickets or "ไม่มีใบงานที่แจ้งผ่าน LINE นี้"))
     turn = mask_pii(text.strip())[:1500]
     if facts:
         turn += "\n\n[SYSTEM DATA — ใช้อ้างอิง ห้ามแต่งเพิ่ม]\n" + "\n".join(facts)
@@ -201,7 +206,8 @@ def reply(user_id: str, text: str, session: dict, profile: dict | None = None,
     }
     started = time.monotonic()
     try:
-        data = ai_client.parse_json(ai_client._response_text(ai_client._post(body, TIMEOUT, 0)))
+        # retry 1 ครั้งเฉพาะ 429/503 (key นี้เจอบ่อย) — LINE reply token อยู่ได้ราว 1 นาที และมี "กำลังพิมพ์..." แสดงอยู่
+        data = ai_client.parse_json(ai_client._response_text(ai_client._post(body, TIMEOUT, 1)))
     except Exception:
         logger.exception("LINE agent call failed")
         data = None
@@ -213,10 +219,12 @@ def reply(user_id: str, text: str, session: dict, profile: dict | None = None,
     action = str((data or {}).get("action") or "none").strip()
     if action not in ACTION_BUTTONS:
         action = "none"
+    for cjk, thai in _CJK_UNITS.items():
+        out = out.replace(cjk, thai)
+    out = re.sub(r"[ 	]{2,}", " ", _CJK_RE.sub("", out)).strip()
     if _CLAIM_RE.search(out):
-        out = _CLAIM_RE.sub("", out).strip()
-        action = "start_repair" if action == "none" else action
-    if group and action in ("start_repair", "track"):
-        action = "none"  # repairs and ticket status belong in the private chat
+        logger.info("LINE agent claimed a ticket change; using the rule reply instead")
+        return None  # ตัดคำทิ้งแล้วยังเหลือคำสัญญา → ให้บอทกฎตอบแทน
     logger.info("LINE agent replied in %.1fs (action=%s)", time.monotonic() - started, action)
-    return out[:4000], list(ACTION_BUTTONS[action])
+    # กลุ่ม: ปุ่ม quick reply ส่งข้อความเปล่าที่ไม่มีการเรียกบอท จึงกดแล้วไม่มีผล — ไม่แนบปุ่ม
+    return out[:4000], ([] if group else list(ACTION_BUTTONS[action]))

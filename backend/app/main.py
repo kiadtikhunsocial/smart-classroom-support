@@ -7227,8 +7227,9 @@ async def line_webhook(request: Request, x_line_signature: Optional[str] = Heade
                 is_group = src.get("type") in ("group", "room")
                 text_msg = msg["text"]
                 if is_group:
-                    # กลุ่ม: ตอบเฉพาะเมื่อมีคนเรียกบอท (@แท็ก OA หรือขึ้นต้นด้วย "บอท")
-                    text_msg = _line_group_request(msg)
+                    # กลุ่ม: ตอบเฉพาะเมื่อเปิด AI (ENABLE_LINE_AGENT) และมีคนเรียกบอท (@แท็ก OA หรือขึ้นต้นด้วย "บอท")
+                    from app import line_agent
+                    text_msg = _line_group_request(msg) if line_agent.ENABLED else ""
                     if not text_msg:
                         continue
                 # เรียก chatbot (คุยหลายรอบ) — ตอบ LINE ผ่าน reply_token
@@ -7273,6 +7274,37 @@ def _line_group_request(msg: dict) -> str:
     return ""
 
 
+_GROUP_FALLBACK = ("สวัสดีค่ะ แอดมินตอบคำถามทั่วไปในกลุ่มได้ค่ะ ถ้าต้องการแจ้งซ่อม ดูสถานะงาน "
+                   "หรือข้อมูลส่วนตัว รบกวนทักแชตส่วนตัวกับ LINE OA นี้นะคะ 🙏")
+
+
+def _reply_in_group(user_id: str, text: str, reply_token: str, group_id: str) -> None:
+    """ตอบในกลุ่มด้วย AI เท่านั้น — ไม่เข้าแบบฟอร์ม/ไม่ถามเบอร์/ไม่ดูใบงานในกลุ่ม
+    แต่ละคนในกลุ่มมีบทสนทนาแยก (grp-<group>-<user>) ไม่ปนกับแชตส่วนตัว"""
+    from app import line_agent
+    from app.assistant_policy import INJECTION_REPLY, contains_prompt_injection
+    from app.chat_session import get_session, save_session
+    from app.line_bot import send_line_reply
+    chat_user = f"grp-{group_id}-{user_id or 'anon'}"
+    with _LINE_USER_LOCKS[chat_user]:
+        reply = None
+        try:
+            if contains_prompt_injection(text):
+                reply = INJECTION_REPLY
+            else:
+                session = get_session(chat_user)
+                out = line_agent.reply(chat_user, text, session, None, group=True)
+                if out:
+                    reply = out[0]
+                    hist = list(session.get("history") or [])
+                    hist.append({"u": text[:800], "b": reply[:800]})
+                    save_session(chat_user, {**session, "history": hist[-6:]})
+        except Exception:
+            logger.exception("Group reply failed for LINE group %s", group_id)
+        if reply_token:
+            send_line_reply(reply_token, reply or _GROUP_FALLBACK)
+
+
 def _process_line_text(user_id: str, text: str, reply_token: str, group_id: str, is_group: bool):
     """ประมวลผลข้อความ LINE ผ่าน chatbot แล้วตอบกลับ (ไม่บล็อก webhook)
     กลุ่ม: webhook ส่งมาเฉพาะข้อความที่เรียกบอทแล้ว (_line_group_request) — แต่ละคนในกลุ่ม
@@ -7286,8 +7318,10 @@ def _process_line_text(user_id: str, text: str, reply_token: str, group_id: str,
             from app.line_bot import send_line_reply
             _LINE_EXECUTOR.submit(send_line_reply, reply_token, link_reply)
         return
-    # บทสนทนาในกลุ่มแยกจากแชตส่วนตัว: คนเดียวกันคุยในกลุ่มจะไม่ไปกวนฟอร์มแจ้งซ่อมในแชตส่วนตัว
-    chat_user = f"grp-{group_id}-{user_id or 'anon'}" if is_group else user_id
+    if is_group:
+        _LINE_EXECUTOR.submit(_reply_in_group, user_id, text, reply_token, group_id)
+        return
+    chat_user = user_id
     def _run():
         # LINE can deliver two messages from the same user close together.
         # Serialize that user's state transitions while allowing different

@@ -73,10 +73,9 @@ def test_reply_drops_thinking_and_maps_action(monkeypatch):
     assert buttons == ["แจ้งซ่อม", "ติดต่อเจ้าหน้าที่"]
 
 
-def test_reply_never_claims_ticket_created_and_group_has_no_repair_buttons(monkeypatch):
+def test_reply_never_claims_ticket_created_and_group_has_no_buttons(monkeypatch):
     _model_returns(monkeypatch, {"reply": "สร้างใบงานให้แล้วค่ะ ช่างจะติดต่อกลับ", "action": "none"})
-    out, buttons = line_agent.reply("U1", "ช่วยด้วย", {}, {})
-    assert "สร้างใบงานให้แล้ว" not in out and buttons == ["แจ้งซ่อม", "ติดต่อเจ้าหน้าที่"]
+    assert line_agent.reply("U1", "ช่วยด้วย", {}, {}) is None  # rule bot answers instead
     _model_returns(monkeypatch, {"reply": "ทักแชตส่วนตัวมาได้เลยค่ะ", "action": "start_repair"})
     assert line_agent.reply("grp-G-U1", "จอเสีย", {}, {}, group=True) == ("ทักแชตส่วนตัวมาได้เลยค่ะ", [])
 
@@ -111,15 +110,78 @@ def test_group_messages_need_mention_or_wake_word():
     assert main._line_group_request(other) == ""
 
 
-def test_group_chat_uses_separate_session_and_no_loading(monkeypatch):
-    seen = []
+@pytest.fixture
+def line_io(monkeypatch):
+    io = {"rules": [], "agent": [], "replies": [], "loading": [], "saved": {}}
     monkeypatch.setattr(main, "_LINE_EXECUTOR", type("Now", (), {"submit": staticmethod(lambda fn, *a: fn(*a))})())
     monkeypatch.setattr("app.chatbot_core.handle_message",
-                        lambda user_id, text, reply_token, group=False: seen.append((user_id, group)) or "ok")
+                        lambda user_id, text, reply_token, group=False: io["rules"].append((user_id, group)) or "ok")
     monkeypatch.setattr("app.chat_session.get_session", lambda uid: {})
-    monkeypatch.setattr("app.line_bot.send_line_reply", lambda *a, **k: True)
-    loading = []
-    monkeypatch.setattr("app.line_bot.start_loading", lambda uid, *a: loading.append(uid))
-    main._process_line_text("U1", "จอเสีย", "rt", "G1", True)
+    monkeypatch.setattr("app.chat_session.save_session", lambda uid, v: io["saved"].update({uid: v}))
+    monkeypatch.setattr("app.line_bot.send_line_reply", lambda tok, text, qr=None, *a, **k: io["replies"].append((text, qr)))
+    monkeypatch.setattr("app.line_bot.start_loading", lambda uid, *a: io["loading"].append(uid))
+    return io
+
+
+def test_group_goes_to_agent_only_with_own_session(line_io, monkeypatch):
+    monkeypatch.setattr(line_agent, "reply",
+                        lambda uid, text, s, p, group=False: line_io["agent"].append((uid, group)) or ("ตอบในกลุ่ม", []))
+    main._process_line_text("U1", "แจ้งซ่อม", "rt", "G1", True)
     main._process_line_text("U1", "จอเสีย", "rt", "", False)
-    assert seen == [("grp-G1-U1", True), ("U1", False)] and loading == ["U1"]
+    assert line_io["agent"] == [("grp-G1-U1", True)]          # never the repair form in a group
+    assert line_io["rules"] == [("U1", False)] and line_io["loading"] == ["U1"]
+    assert line_io["replies"][0] == ("ตอบในกลุ่ม", None)        # no quick-reply buttons in groups
+    assert "grp-G1-U1" in line_io["saved"]
+
+
+def test_group_agent_failure_sends_private_chat_hint(line_io, monkeypatch):
+    monkeypatch.setattr(line_agent, "reply", lambda *a, **k: None)
+    main._process_line_text("U1", "ขอเบอร์ช่างหน่อย", "rt", "G1", True)
+    assert line_io["replies"] == [(main._GROUP_FALLBACK, None)]
+
+
+def test_group_messages_ignored_when_agent_off(monkeypatch):
+    seen = []
+    monkeypatch.setattr(main, "_line_request_trusted", lambda *a: True)
+    monkeypatch.setattr(main, "_claim_line_event", lambda *_: True)
+    monkeypatch.setattr(main, "_process_line_text", lambda *a: seen.append(a))
+    ev = {"type": "message", "replyToken": "rt", "source": {"type": "group", "groupId": "G1", "userId": "U1"},
+          "message": {"type": "text", "text": "บอท สวัสดี"}}
+    from fastapi.testclient import TestClient
+    client = TestClient(main.app)
+    monkeypatch.setattr(line_agent, "ENABLED", False)
+    client.post("/api/line/webhook", json={"events": [ev]})
+    assert seen == []
+    monkeypatch.setattr(line_agent, "ENABLED", True)
+    client.post("/api/line/webhook", json={"events": [ev]})
+    assert seen == [("U1", "สวัสดี", "rt", "G1", True)]
+
+
+def test_user_tickets_query_runs_on_real_db():
+    from sqlalchemy import text as sql
+    from app.models import SessionLocal
+    try:
+        with SessionLocal() as db:
+            db.execute(sql("SELECT 1"))
+    except Exception as exc:
+        pytest.skip(f"Local database unavailable: {exc}")
+    assert line_agent._user_tickets("U-nobody-has-this-id") == ""
+    assert line_agent._user_tickets("grp-G-U1") == ""  # group ids never read tickets
+
+
+def test_ticket_lookup_error_is_not_reported_as_no_tickets(monkeypatch):
+    seen = {}
+    _model_returns(monkeypatch, {"reply": "ตรวจสอบได้ที่ปุ่มด้านล่างค่ะ", "action": "track"})
+
+    def boom(uid):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(line_agent, "_user_tickets", boom)
+    real = ai_client._post
+    monkeypatch.setattr(ai_client, "_post", lambda body, *a: seen.setdefault("body", body) and real(body, *a))
+    assert line_agent.reply("U1", "งานซ่อมเสร็จยัง", {}, {})[1] == ["งานของฉัน"]
+    assert "ไม่มีใบงาน" not in json.dumps(seen["body"], ensure_ascii=False)
+
+
+def test_stray_cjk_is_cleaned(monkeypatch):
+    _model_returns(monkeypatch, {"reply": "ถอดปลั๊กทิ้งไว้ 30 秒 แล้วเสียบใหม่ค่ะ", "action": "none"})
+    assert line_agent.reply("U1", "จอค้าง", {}, {})[0] == "ถอดปลั๊กทิ้งไว้ 30 วินาที แล้วเสียบใหม่ค่ะ"
