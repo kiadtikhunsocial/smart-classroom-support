@@ -189,6 +189,16 @@ _CLEAR_BUSINESS_WORDS = [
 ]
 
 
+_CANCEL_WORDS = {"ยกเลิก", "ยกเลิกแจ้งซ่อม", "ยกเลิกการแจ้งซ่อม", "ไม่แจ้งแล้ว", "ไม่เอาแล้ว",
+                 "ไม่เอาละ", "เลิก", "พอแล้ว", "cancel"}
+
+
+def _is_cancel(text: str) -> bool:
+    core = re.sub(r"\s+", "", _normalized_reply(text))
+    core = re.sub(r"(ครับ|ค่ะ|คะ|นะคะ|นะครับ|จ้า|ก่อน)+$", "", core)
+    return core in _CANCEL_WORDS
+
+
 def _is_explicit_repair(text: str) -> bool:
     """true = ผู้ใช้สั่งแจ้งซ่อมตรง ๆ → เข้าเก็บข้อมูลทันที ไม่ต้องวินิจฉัยซ้ำ"""
     t = _normalized_reply(text)
@@ -433,6 +443,13 @@ def _dispatch(user_id: str, text: str, reply_token: str, group: bool = False) ->
             session["saved_device"] = dv
         save_session(user_id, session)
         return _form_fallback_text(None if group else user_id)
+
+    # ── ยกเลิกกลางฟอร์มแจ้งซ่อม: ต้องตรวจก่อนสกัดข้อมูล ไม่งั้น "ยกเลิก" ถูกเก็บเป็นชื่อผู้แจ้ง ──
+    if phase in ("collecting", "confirm") and _is_cancel(text):
+        keep = {k: session[k] for k in ("history", "last_product") if session.get(k)}
+        save_session(user_id, {"phase": "new", "fields": {}, **keep})
+        return ("ยกเลิกการแจ้งซ่อมแล้วค่ะ ยังไม่ได้สร้างใบงานนะคะ 🙏\n"
+                "ถ้าต้องการแจ้งใหม่ พิมพ์ 'แจ้งซ่อม' หรือเล่าอาการมาได้เลยค่ะ")
 
     # ── ถ้าอยู่ระหว่างเก็บข้อมูล (collecting) → ถาม field ถัดไป ──
     if phase == "collecting":

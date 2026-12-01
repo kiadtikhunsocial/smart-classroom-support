@@ -185,3 +185,13 @@ def test_ticket_lookup_error_is_not_reported_as_no_tickets(monkeypatch):
 def test_stray_cjk_is_cleaned(monkeypatch):
     _model_returns(monkeypatch, {"reply": "ถอดปลั๊กทิ้งไว้ 30 秒 แล้วเสียบใหม่ค่ะ", "action": "none"})
     assert line_agent.reply("U1", "จอค้าง", {}, {})[0] == "ถอดปลั๊กทิ้งไว้ 30 วินาที แล้วเสียบใหม่ค่ะ"
+
+
+def test_cancel_mid_repair_form_does_not_become_reporter_name(monkeypatch):
+    state = {"phase": "collecting", "fields": {}, "_ask_field": "name"}
+    monkeypatch.setattr(chatbot_core, "get_session", lambda _uid: dict(state))
+    monkeypatch.setattr(chatbot_core, "save_session", lambda _uid, value: (state.clear(), state.update(value)))
+    monkeypatch.setattr("app.gemini_service.extract_fields_ai",
+                        lambda *a: (_ for _ in ()).throw(AssertionError("must not extract fields")))
+    out = chatbot_core._dispatch("U1", "ยกเลิกครับ", "")
+    assert "ยกเลิกการแจ้งซ่อมแล้ว" in out and state["phase"] == "new" and state["fields"] == {}
