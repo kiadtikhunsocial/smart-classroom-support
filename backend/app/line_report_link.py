@@ -90,7 +90,7 @@ def send_ticket_receipt(line_user_id: str, ticket_id: str) -> bool:
             line_user_id,
             f"รับแจ้งซ่อมเรียบร้อยแล้วค่ะ เลขใบงาน {ticket_id}\n"
             "ถามความคืบหน้าได้ในแชตนี้โดยพิมพ์ 'ติดตาม' หรือ 'รายละเอียดใบงาน' ค่ะ\n"
-            "เมื่อเจ้าหน้าที่แจ้งว่าซ่อมเสร็จ ระบบจะเชิญให้ประเมินการบริการค่ะ",
+            "ระบบจะแจ้งความคืบหน้าในแชตนี้ และเมื่อซ่อมเสร็จจะมีปุ่มให้ยืนยันผลค่ะ",
         ))
     except Exception:
         logger.exception("Could not send LINE receipt for ticket %s", ticket_id)

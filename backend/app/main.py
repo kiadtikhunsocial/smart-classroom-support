@@ -7206,6 +7206,13 @@ async def line_webhook(request: Request, x_line_signature: Optional[str] = Heade
             group_id = src.get("groupId") or ""
             reply_token = ev.get("replyToken") or ""
             is_group = src.get("type") == "group"
+            # Workflow C (§26.3): ปุ่ม [ใช้งานได้แล้ว] / [ยังมีปัญหา] หลังซ่อมเสร็จ
+            from app.reporter_notify import parse_confirm_postback
+            confirm = parse_confirm_postback(str((ev.get("postback") or {}).get("data") or ""))
+            if confirm and not is_group:
+                _LINE_EXECUTOR.submit(_handle_line_confirm, user_id, reply_token, *confirm)
+                processed += 1
+                continue
             postback_text = _line_postback_text(ev)
             if postback_text:
                 _process_line_text(user_id, postback_text, reply_token, group_id, is_group)
@@ -7224,6 +7231,20 @@ async def line_webhook(request: Request, x_line_signature: Optional[str] = Heade
                 processed += 1
             # (ภาพ/สติกเกอร์/etc. ข้ามไปก่อน)
     return {"status": "ok", "received": len(events), "processed": processed}
+
+
+def _handle_line_confirm(user_id: str, reply_token: str, ticket_id: str, answer: str) -> None:
+    """ผู้แจ้งกดปุ่มยืนยันผลซ่อมใน LINE → ปิดงาน หรือส่งกลับให้ช่าง แล้วตอบกลับ"""
+    from app.line_bot import send_line_reply
+    from app.reporter_notify import handle_confirm
+    with _LINE_USER_LOCKS[user_id or "anonymous"]:
+        try:
+            reply = handle_confirm(user_id, ticket_id, answer)
+        except Exception:
+            logger.exception("LINE confirm failed for ticket %s", ticket_id)
+            reply = "ขออภัยค่ะ ระบบขัดข้องชั่วคราว กรุณากดปุ่มอีกครั้ง หรือพิมพ์ 'ติดต่อเจ้าหน้าที่' ค่ะ"
+    if reply_token:
+        send_line_reply(reply_token, reply)
 
 
 def _process_line_text(user_id: str, text: str, reply_token: str, group_id: str, is_group: bool):
@@ -7310,12 +7331,21 @@ def _send_notification(url: str, body: dict) -> None:
         pass
 
 
+def _status_value(status) -> str:
+    """TicketStatus enum หรือ str → ค่า status แบบ str"""
+    return str(getattr(status, "value", status))
+
+
 def _notify_n8n(event: str, payload: dict):
     """ส่ง event ไป n8n (fire-and-forget จริง) — คืนค่าทันที ตัวส่งทำงานบน _NOTIFY_POOL"""
     try:
         url = f"{N8N_WEBHOOK_URL}notify"
         body = {"event": event, **payload}
         _NOTIFY_POOL.submit(_send_notification, url, body)
+        # §25: บอกผู้แจ้งทาง LINE ด้วย (เฉพาะใบงานที่มาจาก LINE — ดู reporter_notify)
+        if event == "ticket.status_changed" and payload.get("ticket_id") and payload.get("to_status"):
+            from app.reporter_notify import notify_status
+            _NOTIFY_POOL.submit(notify_status, payload["ticket_id"], _status_value(payload["to_status"]))
     except Exception:
         # เช่น pool ถูกปิดตอน process กำลังจบ — ทิ้ง event นั้นไป ไม่ให้ request ล้ม
         pass

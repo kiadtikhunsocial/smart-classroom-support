@@ -22,7 +22,7 @@ def test_invitation_only_to_original_line_reporter_and_once(monkeypatch):
     monkeypatch.setattr("app.ticket_rating_invite.send_line_push",
                         lambda to, message: sent.append((to, message)) or True)
     db = FakeDb()
-    ticket = SimpleNamespace(status="resolved", line_user_id="line-customer", ticket_id="TK-TEST-1",
+    ticket = SimpleNamespace(status="closed", line_user_id="line-customer", ticket_id="TK-TEST-1",
                              rating_invited_at=None)
     assert invite_staff_rating(db, ticket) is True
     assert sent[0][0] == "line-customer" and "TK-TEST-1" in sent[0][1]

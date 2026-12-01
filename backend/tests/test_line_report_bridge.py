@@ -88,6 +88,10 @@ def test_line_link_binds_public_ticket_once_and_replies_to_original_user(monkeyp
         assert expired.json()["detail"]["code"] == "LINE_REPORT_LINK_EXPIRED"
         ticket.status = "resolved"
         db.commit()
+        # resolved: the reporter confirms first (Workflow C), so no rating invite yet
+        assert invite_staff_rating(db, ticket) is False
+        ticket.status = "closed"
+        db.commit()
         assert invite_staff_rating(db, ticket) is True
         assert len(pushed) == 2 and pushed[1][0] == uid
         assert "5/5" in record_rating(uid, f"ประเมินเจ้าหน้าที่ {ticket_id} 5", None)

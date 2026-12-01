@@ -71,13 +71,18 @@ def send_line_reply(reply_token: str, text: str, quick_replies: list | None = No
 
 def send_line_push(to: str, text: str):
     """Push ข้อความหา user/group (ใช้ตอนแจ้งเตือน ไม่ใช่ตอบกลับ)"""
+    return send_line_push_message(to, {"type": "text", "text": (text or "")[:5000]})
+
+
+def send_line_push_message(to: str, message: dict):
+    """Push ข้อความ LINE แบบเต็ม (เช่น text + quickReply ปุ่ม postback)"""
     if not LINE_TOKEN or not to:
         return False
     try:
         response = httpx.post(
             f"{LINE_API}/message/push",
             headers={"Authorization": f"Bearer {LINE_TOKEN}"},
-            json={"to": to, "messages": [{"type": "text", "text": (text or "")[:5000]}]},
+            json={"to": to, "messages": [message]},
             timeout=5,
         )
         if response.status_code >= 300:

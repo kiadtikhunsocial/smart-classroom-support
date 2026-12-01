@@ -22,13 +22,14 @@ logger = logging.getLogger(__name__)
 
 
 def invite_staff_rating(db: Session, ticket: RepairTicket) -> bool:
-    if ticket.status not in {"resolved", "closed"} or not ticket.line_user_id or ticket.rating_invited_at:
+    # resolved = ผู้แจ้งยังต้องกดยืนยันผลซ่อมก่อน (reporter_notify, Workflow C) — ชวนประเมินเมื่อปิดงานแล้ว
+    if ticket.status != "closed" or not ticket.line_user_id or ticket.rating_invited_at:
         return False
-    message = (f"เจ้าหน้าที่แจ้งว่างานซ่อม {ticket.ticket_id} เสร็จแล้วค่ะ กรุณาตรวจสอบผลก่อน\n"
-               "หากเรียบร้อย ช่วยประเมินการดูแลของเจ้าหน้าที่ 1–5 คะแนน โดยพิมพ์\n"
+    message = (f"ปิดงานซ่อม {ticket.ticket_id} เรียบร้อยแล้วค่ะ\n"
+               "ช่วยประเมินการดูแลของเจ้าหน้าที่ 1–5 คะแนน โดยพิมพ์\n"
                f"ประเมินเจ้าหน้าที่ {ticket.ticket_id} 5\n"
                "(เปลี่ยนเลข 5 เป็นคะแนนที่ต้องการได้ค่ะ)\n"
-               "ถ้าปัญหายังไม่เรียบร้อย พิมพ์ 'ติดต่อเจ้าหน้าที่' เพื่อดูช่องทางติดต่อให้ทีมตรวจต่อค่ะ")
+               "หากปัญหากลับมาอีก พิมพ์ 'ติดต่อเจ้าหน้าที่' หรือแจ้งซ่อมใหม่ได้เลยค่ะ")
     try:
         if not send_line_push(ticket.line_user_id, message):
             logger.warning("Could not deliver rating invitation for ticket %s", ticket.ticket_id)
